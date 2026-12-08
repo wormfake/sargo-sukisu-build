@@ -1,0 +1,47 @@
+name: Build SukiSU sargo (4.9)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git bc bison flex libssl-dev make zip unzip python3 curl cpio libelf-dev
+
+      - name: Clone kernel source & toolchains
+        run: |
+          mkdir -p ~/work && cd ~/work
+          git clone --depth=1 -b lineage-22.1 https://github.com/LineageOS/android_kernel_google_msm-4.9.git kernel
+          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 -b main-kernel-build-2024 clang
+          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 -b android-12.1.0_r27 gcc64
+          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9 -b android-12.1.0_r27 gcc32
+
+      - name: Integrate SukiSU-Ultra
+        run: |
+          cd ~/work/kernel
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main
+          echo "CONFIG_KSU=y" >> arch/arm64/configs/b4s4_defconfig
+          echo "CONFIG_KSU_MANUAL_HOOK=y" >> arch/arm64/configs/b4s4_defconfig
+
+      - name: Build Image.lz4-dtb
+        run: |
+          cd ~/work/kernel
+          CLANG_DIR=$(ls -d ~/work/clang/clang-r* | head -n 1)
+          export PATH="$CLANG_DIR/bin:$HOME/work/gcc64/bin:$HOME/work/gcc32/bin:$PATH"
+          make O=out ARCH=arm64 b4s4_defconfig
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            Image.lz4-dtb
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sargo-sukisu-kernel
+          path: ~/work/kernel/out/arch/arm64/boot/Image.lz4-dtb
